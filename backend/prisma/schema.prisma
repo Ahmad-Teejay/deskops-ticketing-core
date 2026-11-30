@@ -65,7 +65,8 @@ model Ticket {
   assigneeId     String?
   version        Int           @default(0)
   resolvedAt     DateTime?
-  isBlocking     Boolean       @default(false)
+  isBlocking     Boolean      @default(false)
+  comments       Comment[]
   customFields   Json?
   mergedIntoId   String?
   createdAt      DateTime      @default(now())
@@ -91,6 +92,25 @@ model TicketEvent {
   organisation   Organisation    @relation(fields: [organisationId], references: [id])
   ticket         Ticket          @relation(fields: [ticketId], references: [id])
   actor          User            @relation("TicketEventActor", fields: [actorId], references: [id])
+
+  @@index([ticketId, createdAt])
+  @@index([organisationId])
+}
+enum CommentVisibility {
+  INTERNAL
+  PUBLIC
+}
+
+model Comment {
+  id             String            @id @default(uuid())
+  organisationId String
+  ticketId       String
+  authorId       String
+  visibility     CommentVisibility
+  body           String
+  createdAt      DateTime          @default(now())
+
+  ticket Ticket @relation(fields: [ticketId], references: [id])
 
   @@index([ticketId, createdAt])
   @@index([organisationId])
