@@ -14,6 +14,7 @@ export type TransitionTicketResult =
   | { kind: 'NOT_FOUND' }
   | { kind: 'ILLEGAL_TRANSITION' }
   | { kind: 'FORBIDDEN' }
+  | { kind: 'INTERNAL_NOTE_REQUIRED' }
   | {
       kind: 'TRANSITIONED';
       ticket: {
@@ -48,6 +49,8 @@ export function transitionTicket(
         id: true,
         organisationId: true,
         status: true,
+        assigneeId: true,
+        isBlocking: true,
       },
     });
 
@@ -65,9 +68,39 @@ export function transitionTicket(
       return { kind: 'FORBIDDEN' };
     }
 
+    if (
+      input.actorRole === 'TECHNICIAN' &&
+      ticket.assigneeId !== input.actorId
+    ) {
+      return { kind: 'FORBIDDEN' };
+    }
+
+    if (input.action === 'resolve' && ticket.isBlocking) {
+      const internalNote = await transaction.comment.findFirst({
+        where: {
+          ticketId: ticket.id,
+          organisationId: ticket.organisationId,
+          visibility: 'INTERNAL',
+          body: { not: '' },
+        },
+        select: { id: true },
+      });
+
+      if (!internalNote) {
+        return { kind: 'INTERNAL_NOTE_REQUIRED' };
+      }
+    }
+
     const updatedTicket = await transaction.ticket.update({
       where: { id: ticket.id },
-      data: { status: toStatus },
+      data:
+        input.action === 'resolve'
+          ? {
+              status: toStatus,
+              resolvedAt: new Date(),
+              version: { increment: 1 },
+            }
+          : { status: toStatus },
       select: {
         id: true,
         organisationId: true,

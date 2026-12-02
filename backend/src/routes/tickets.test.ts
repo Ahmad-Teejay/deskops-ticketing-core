@@ -15,9 +15,12 @@ let ticketBId = '';
 let legalTicketId = '';
 let illegalTicketId = '';
 let forbiddenTicketId = '';
+let residentReopenTicketId = '';
+let unassignedTechnicianTicketId = '';
 let userAId = '';
 let emailA = '';
 let emailResident = '';
+let emailTechnician = '';
 
 const testTicketIds: string[] = [];
 
@@ -39,10 +42,10 @@ async function createOrgATicket(isBlocking: boolean): Promise<string> {
   return ticket.id;
 }
 
-async function loginAsOrgA(): Promise<string> {
+async function loginAsOrgA(email: string = emailA): Promise<string> {
   const login = await request(app)
     .post('/api/v1/auth/login')
-    .send({ email: emailA, password });
+    .send({ email, password });
 
   assert.equal(login.status, 200);
   assert.equal(typeof login.body.token, 'string');
@@ -78,6 +81,18 @@ describe('tenant ticket isolation and blocking rule', () => {
         passwordHash: await bcrypt.hash(password, 10),
         role: 'RESIDENT',
         name: 'Org A test resident',
+        skills: [],
+      },
+    });
+
+    emailTechnician = `technician-${suffix}@example.test`;
+    await prisma.user.create({
+      data: {
+        organisationId: organisationAId,
+        email: emailTechnician,
+        passwordHash: await bcrypt.hash(password, 10),
+        role: 'TECHNICIAN',
+        name: 'Org A test technician',
         skills: [],
       },
     });
@@ -129,6 +144,33 @@ describe('tenant ticket isolation and blocking rule', () => {
     });
     forbiddenTicketId = forbiddenTicket.id;
 
+    const residentReopenTicket = await prisma.ticket.create({
+      data: {
+        organisationId: organisationAId,
+        propertyId: 'property-a',
+        unitId: 'unit-a',
+        residentId: 'resident-a',
+        title: 'Ticket for resident reopen',
+        description: 'Created for the resident reopen test',
+        status: 'RESOLVED',
+      },
+    });
+    residentReopenTicketId = residentReopenTicket.id;
+
+    const unassignedTechnicianTicket = await prisma.ticket.create({
+      data: {
+        organisationId: organisationAId,
+        propertyId: 'property-a',
+        unitId: 'unit-a',
+        residentId: 'resident-a',
+        title: 'Assigned status ticket without technician',
+        description: 'Created for the unassigned technician test',
+        status: 'ASSIGNED',
+        assigneeId: null,
+      },
+    });
+    unassignedTechnicianTicketId = unassignedTechnicianTicket.id;
+
     const ticketB = await prisma.ticket.create({
       data: {
         organisationId: organisationBId,
@@ -148,14 +190,14 @@ describe('tenant ticket isolation and blocking rule', () => {
       legalTicketId,
       illegalTicketId,
       forbiddenTicketId,
+      residentReopenTicketId,
+      unassignedTechnicianTicketId,
+      ...testTicketIds,
     ].filter((id) => id !== '');
 
     if (ticketIds.length > 0) {
       await prisma.ticketEvent.deleteMany({
         where: { ticketId: { in: ticketIds } },
-      });
-      await prisma.ticket.deleteMany({
-        where: { id: { in: ticketIds } },
       });
     }
 
@@ -264,6 +306,52 @@ describe('tenant ticket isolation and blocking rule', () => {
 
     assert.equal(ticket.status, 'NEW');
     assert.equal(events.length, 0);
+  });
+
+  it('allows a resident to reopen a resolved ticket', async () => {
+    const token = await loginAsOrgA(emailResident);
+
+    const response = await request(app)
+      .post(`/api/v1/tickets/${residentReopenTicketId}/transitions`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ action: 'reopen' });
+
+    assert.equal(response.status, 200);
+    assert.equal(response.body.ticket.status, 'ASSIGNED');
+
+    const events = await prisma.ticketEvent.findMany({
+      where: { ticketId: residentReopenTicketId },
+    });
+
+    assert.equal(events.length, 1);
+    assert.equal(events[0]?.fromStatus, 'RESOLVED');
+    assert.equal(events[0]?.toStatus, 'ASSIGNED');
+    assert.equal(events[0]?.actorRole, 'RESIDENT');
+  });
+
+  it('denies a technician from transitioning a ticket not assigned to them', async () => {
+    const token = await loginAsOrgA(emailTechnician);
+
+    const response = await request(app)
+      .post(`/api/v1/tickets/${unassignedTechnicianTicketId}/transitions`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ action: 'start' });
+
+    assert.equal(response.status, 403);
+    assert.deepEqual(response.body, { error: 'FORBIDDEN' });
+
+    const ticket = await prisma.ticket.findUniqueOrThrow({
+      where: { id: unassignedTechnicianTicketId },
+      select: { status: true },
+    });
+    const events = await prisma.ticketEvent.findMany({
+      where: { ticketId: unassignedTechnicianTicketId },
+    });
+
+    assert.equal(ticket.status, 'ASSIGNED');
+    assert.equal(events.length, 0);
+  });
+
   it('rejects resolving a blocking ticket without an internal note', async () => {
     const ticketId = await createOrgATicket(true);
     const token = await loginAsOrgA();
@@ -271,7 +359,7 @@ describe('tenant ticket isolation and blocking rule', () => {
     const response = await request(app)
       .post(`/api/v1/tickets/${ticketId}/transitions`)
       .set('Authorization', `Bearer ${token}`)
-      .send({ action: 'RESOLVE' });
+      .send({ action: 'resolve' });
 
     assert.equal(response.status, 422);
     assert.equal(response.body.error, 'INTERNAL_NOTE_REQUIRED');
@@ -294,10 +382,10 @@ describe('tenant ticket isolation and blocking rule', () => {
     const response = await request(app)
       .post(`/api/v1/tickets/${ticketId}/transitions`)
       .set('Authorization', `Bearer ${token}`)
-      .send({ action: 'RESOLVE' });
+      .send({ action: 'resolve' });
 
     assert.equal(response.status, 200);
-    assert.equal(response.body.status, 'RESOLVED');
+    assert.equal(response.body.ticket.status, 'RESOLVED');
   });
 
   it('does not accept a public comment as the required internal note', async () => {
@@ -317,7 +405,7 @@ describe('tenant ticket isolation and blocking rule', () => {
     const response = await request(app)
       .post(`/api/v1/tickets/${ticketId}/transitions`)
       .set('Authorization', `Bearer ${token}`)
-      .send({ action: 'RESOLVE' });
+      .send({ action: 'resolve' });
 
     assert.equal(response.status, 422);
     assert.equal(response.body.error, 'INTERNAL_NOTE_REQUIRED');
@@ -330,9 +418,9 @@ describe('tenant ticket isolation and blocking rule', () => {
     const response = await request(app)
       .post(`/api/v1/tickets/${ticketId}/transitions`)
       .set('Authorization', `Bearer ${token}`)
-      .send({ action: 'RESOLVE' });
+      .send({ action: 'resolve' });
 
     assert.equal(response.status, 200);
-    assert.equal(response.body.status, 'RESOLVED');
+    assert.equal(response.body.ticket.status, 'RESOLVED');
   });
 });

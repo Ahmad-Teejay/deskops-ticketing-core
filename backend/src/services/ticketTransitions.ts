@@ -22,16 +22,10 @@ export const transitions: Readonly<
 };
 
 const roleActions: Readonly<Record<Role, readonly string[]>> = {
-  ADMIN: Array.from(
-    new Set(
-      Object.values(transitions).flatMap((stateTransitions) =>
-        Object.keys(stateTransitions),
-      ),
-    ),
-  ),
+  ADMIN: ['triage', 'assign', 'hold', 'resolve', 'close'],
   DISPATCHER: ['triage', 'assign', 'unassign', 'close', 'reopen'],
   TECHNICIAN: ['start', 'hold', 'resolve', 'resume'],
-  RESIDENT: [],
+  RESIDENT: ['reopen'],
 };
 
 export function getNextState(

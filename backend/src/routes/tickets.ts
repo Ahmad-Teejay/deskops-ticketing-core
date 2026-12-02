@@ -20,7 +20,6 @@ router.get(
   requireTenant,
   async (req, res) => {
     const organisationId = res.locals.organisationId as string;
-
     const ticketId = req.params.id;
 
     if (typeof ticketId !== 'string') {
@@ -29,10 +28,7 @@ router.get(
     }
 
     const ticket = await prisma.ticket.findFirst({
-      where: {
-        id: ticketId,
-        organisationId,
-      },
+      where: { id: ticketId, organisationId },
     });
 
     if (!ticket) {
@@ -45,11 +41,6 @@ router.get(
 );
 
 router.post(
-  '/api/v1/tickets/:id/transitions',
-  requireAuth,
-  requireTenant,
-  async (req, res) => {
-    const ticketId = req.params.id;
   '/api/v1/tickets/:id/comments',
   requireAuth,
   requireTenant,
@@ -70,36 +61,7 @@ router.post(
       return;
     }
 
-    const parsedBody = transitionBodySchema.safeParse(req.body);
-
-    if (!parsedBody.success) {
-      res.status(400).json({ error: 'VALIDATION_ERROR' });
-      return;
-    }
-
-    const auth = (req as AuthenticatedRequest).auth!;
-    const actorRole = Object.values(Role).find(
-      (role) => role === auth.role,
-    );
-
-    if (!actorRole) {
-      res.status(401).json({ error: 'Invalid token' });
-      return;
-    }
-
-    const result = await transitionTicket({
-      ticketId,
-      organisationId: res.locals.organisationId as string,
-      action: parsedBody.data.action,
-      actorId: auth.userId,
-      actorRole,
-    });
-
-    if (result.kind === 'NOT_FOUND') {
-    if (
-      visibility !== 'INTERNAL' &&
-      visibility !== 'PUBLIC'
-    ) {
+    if (visibility !== 'INTERNAL' && visibility !== 'PUBLIC') {
       res.status(400).json({ error: 'Invalid comment visibility' });
       return;
     }
@@ -142,74 +104,37 @@ router.post(
   requireAuth,
   requireTenant,
   async (req, res) => {
-    const auth = (req as AuthenticatedRequest).auth;
-    const organisationId = res.locals.organisationId as string;
     const ticketId = req.params.id;
-
-    if (!auth) {
-      res.status(401).json({ error: 'Authentication required' });
-      return;
-    }
 
     if (typeof ticketId !== 'string') {
       res.status(404).json({ error: 'NOT_FOUND' });
       return;
     }
 
-    if (req.body?.action !== 'RESOLVE') {
-      res.status(400).json({ error: 'This route only handles RESOLVE' });
+    const parsedBody = transitionBodySchema.safeParse(req.body);
+
+    if (!parsedBody.success) {
+      res.status(400).json({ error: 'VALIDATION_ERROR' });
       return;
     }
 
-    const result = await prisma.$transaction(async (tx) => {
-      const ticket = await tx.ticket.findFirst({
-        where: { id: ticketId, organisationId },
-      });
+    const auth = (req as AuthenticatedRequest).auth!;
+    const actorRole = Object.values(Role).find((role) => role === auth.role);
 
-      if (!ticket) {
-        return { kind: 'not-found' as const };
-      }
+    if (!actorRole) {
+      res.status(401).json({ error: 'Invalid token' });
+      return;
+    }
 
-      if (ticket.status !== 'IN_PROGRESS') {
-        return { kind: 'illegal-transition' as const };
-      }
-
-      const isAdmin = auth.role === 'ADMIN';
-      const isAssignedTechnician =
-        auth.role === 'TECHNICIAN' && ticket.assigneeId === auth.userId;
-
-      if (!isAdmin && !isAssignedTechnician) {
-        return { kind: 'forbidden' as const };
-      }
-
-      if (ticket.isBlocking) {
-        const internalNote = await tx.comment.findFirst({
-          where: {
-            ticketId,
-            organisationId,
-            visibility: 'INTERNAL',
-            body: { not: '' },
-          },
-        });
-
-        if (!internalNote) {
-          return { kind: 'internal-note-required' as const };
-        }
-      }
-
-      const updatedTicket = await tx.ticket.update({
-        where: { id: ticket.id },
-        data: {
-          status: 'RESOLVED',
-          resolvedAt: new Date(),
-          version: { increment: 1 },
-        },
-      });
-
-      return { kind: 'resolved' as const, ticket: updatedTicket };
+    const result = await transitionTicket({
+      ticketId,
+      organisationId: res.locals.organisationId as string,
+      action: parsedBody.data.action,
+      actorId: auth.userId,
+      actorRole,
     });
 
-    if (result.kind === 'not-found') {
+    if (result.kind === 'NOT_FOUND') {
       res.status(404).json({ error: 'NOT_FOUND' });
       return;
     }
@@ -224,15 +149,16 @@ router.post(
       return;
     }
 
-    if (result.kind === 'internal-note-required') {
+    if (result.kind === 'INTERNAL_NOTE_REQUIRED') {
       res.status(422).json({
         error: 'INTERNAL_NOTE_REQUIRED',
-        message: 'A blocking ticket needs a staff internal note before it can be resolved',
+        message:
+          'A blocking ticket needs a staff internal note before it can be resolved',
       });
       return;
     }
 
-    res.status(200).json(result.ticket);
+    res.status(200).json(result);
   },
 );
 

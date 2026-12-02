@@ -4,7 +4,6 @@ import assert from 'node:assert/strict';
 import {
   canRolePerformAction,
   getNextState,
-  transitions,
 } from './ticketTransitions';
 
 describe('ticket transitions', () => {
@@ -24,19 +23,20 @@ describe('ticket transitions', () => {
     assert.equal(canRolePerformAction('RESIDENT', 'triage'), false);
   });
 
-  it('allows admins every action in the transition table', () => {
-    const actions = new Set(
-      Object.values(transitions).flatMap((stateTransitions) =>
-        Object.keys(stateTransitions),
-      ),
-    );
+  it('allows a resident to reopen a ticket', () => {
+    assert.equal(canRolePerformAction('RESIDENT', 'reopen'), true);
+  });
 
-    for (const action of actions) {
-      assert.equal(
-        canRolePerformAction('ADMIN', action),
-        true,
-        `ADMIN should be allowed to perform ${action}`,
-      );
+  it('allows admins only the actions specified by the permission matrix', () => {
+    const allowedActions = ['triage', 'assign', 'hold', 'resolve', 'close'];
+    const deniedActions = ['unassign', 'start', 'resume', 'reopen'];
+
+    for (const action of allowedActions) {
+      assert.equal(canRolePerformAction('ADMIN', action), true);
+    }
+
+    for (const action of deniedActions) {
+      assert.equal(canRolePerformAction('ADMIN', action), false);
     }
   });
 });
