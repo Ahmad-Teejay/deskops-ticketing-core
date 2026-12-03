@@ -4,7 +4,7 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "test": "tsx --test src/routes/tickets.test.ts src/services/ticketTransitions.test.ts",
+    "test": "tsx --test src/routes/tickets.test.ts src/routes/ticketMerges.test.ts src/services/ticketTransitions.test.ts",
     "dev": "tsx watch src/index.ts",
     "typecheck": "tsc --noEmit"
   },
