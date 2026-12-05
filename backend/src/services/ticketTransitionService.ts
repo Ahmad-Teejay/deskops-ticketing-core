@@ -1,4 +1,8 @@
-import type { Role, TicketStatus } from '../generated/prisma/enums';
+import type {
+  Role,
+  TicketEventType,
+  TicketStatus,
+} from '../generated/prisma/enums';
 import { prisma } from '../db';
 import { canRolePerformAction, getNextState } from './ticketTransitions';
 
@@ -14,6 +18,7 @@ export type TransitionTicketResult =
   | { kind: 'NOT_FOUND' }
   | { kind: 'ILLEGAL_TRANSITION' }
   | { kind: 'FORBIDDEN' }
+  | { kind: 'MERGED_TICKET_CANNOT_BE_REOPENED' }
   | { kind: 'INTERNAL_NOTE_REQUIRED' }
   | {
       kind: 'TRANSITIONED';
@@ -26,7 +31,7 @@ export type TransitionTicketResult =
         id: string;
         organisationId: string;
         ticketId: string;
-        type: 'TRANSITION';
+        type: TicketEventType;
         fromStatus: TicketStatus;
         toStatus: TicketStatus;
         actorId: string;
@@ -51,11 +56,16 @@ export function transitionTicket(
         status: true,
         assigneeId: true,
         isBlocking: true,
+        mergedIntoId: true,
       },
     });
 
     if (!ticket) {
       return { kind: 'NOT_FOUND' };
+    }
+
+    if (input.action === 'reopen' && ticket.mergedIntoId !== null) {
+      return { kind: 'MERGED_TICKET_CANNOT_BE_REOPENED' };
     }
 
     const toStatus = getNextState(ticket.status, input.action);

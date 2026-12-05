@@ -7,12 +7,17 @@ import {
   type AuthenticatedRequest,
 } from '../middleware/auth';
 import { Role } from '../generated/prisma/enums';
+import { mergeTickets } from '../services/ticketMergeService';
 import { transitionTicket } from '../services/ticketTransitionService';
 
 const router = express.Router();
 const transitionBodySchema = z.object({
   action: z.string(),
 });
+const mergeBodySchema = z.object({
+  originalId: z.string().uuid(),
+});
+const idempotencyKeySchema = z.string().trim().min(1).max(255);
 
 router.get(
   '/api/v1/tickets/:id',
@@ -144,6 +149,11 @@ router.post(
       return;
     }
 
+    if (result.kind === 'MERGED_TICKET_CANNOT_BE_REOPENED') {
+      res.status(409).json({ error: 'MERGED_TICKET_CANNOT_BE_REOPENED' });
+      return;
+    }
+
     if (result.kind === 'FORBIDDEN') {
       res.status(403).json({ error: 'FORBIDDEN' });
       return;
@@ -155,6 +165,87 @@ router.post(
         message:
           'A blocking ticket needs a staff internal note before it can be resolved',
       });
+      return;
+    }
+
+    res.status(200).json(result);
+  },
+);
+
+router.post(
+  '/api/v1/tickets/:id/merge',
+  requireAuth,
+  requireTenant,
+  async (req, res) => {
+    const ticketId = req.params.id;
+
+    if (typeof ticketId !== 'string') {
+      res.status(404).json({ error: 'NOT_FOUND' });
+      return;
+    }
+
+    const parsedBody = mergeBodySchema.safeParse(req.body);
+
+    if (!parsedBody.success) {
+      res.status(400).json({ error: 'VALIDATION_ERROR' });
+      return;
+    }
+
+    const rawIdempotencyKey = req.get('Idempotency-Key');
+    let idempotencyKey: string | null = null;
+
+    if (rawIdempotencyKey !== undefined) {
+      const parsedKey = idempotencyKeySchema.safeParse(rawIdempotencyKey);
+
+      if (!parsedKey.success) {
+        res.status(400).json({ error: 'INVALID_IDEMPOTENCY_KEY' });
+        return;
+      }
+
+      idempotencyKey = parsedKey.data;
+    }
+
+    const auth = (req as AuthenticatedRequest).auth!;
+    const actorRole = Object.values(Role).find((role) => role === auth.role);
+
+    if (!actorRole) {
+      res.status(401).json({ error: 'Invalid token' });
+      return;
+    }
+
+    const result = await mergeTickets({
+      actor: {
+        userId: auth.userId,
+        organisationId: res.locals.organisationId as string,
+        role: actorRole,
+      },
+      duplicateId: ticketId,
+      originalId: parsedBody.data.originalId,
+      idempotencyKey,
+    });
+
+    if (result.kind === 'NOT_FOUND') {
+      res.status(404).json({ error: 'NOT_FOUND' });
+      return;
+    }
+
+    if (result.kind === 'FORBIDDEN') {
+      res.status(403).json({ error: 'FORBIDDEN' });
+      return;
+    }
+
+    if (result.kind === 'CANNOT_MERGE_SELF') {
+      res.status(409).json({ error: 'CANNOT_MERGE_SELF' });
+      return;
+    }
+
+    if (result.kind === 'ALREADY_MERGED') {
+      res.status(409).json({ error: 'ALREADY_MERGED' });
+      return;
+    }
+
+    if (result.kind === 'IDEMPOTENCY_KEY_REUSED') {
+      res.status(409).json({ error: 'IDEMPOTENCY_KEY_REUSED' });
       return;
     }
 

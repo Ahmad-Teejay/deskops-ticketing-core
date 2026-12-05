@@ -38,3 +38,7 @@ export function getNextState(
 export function canRolePerformAction(role: Role, action: string): boolean {
   return roleActions[role].includes(action);
 }
+
+export function canRoleMergeTickets(role: Role): boolean {
+  return role === 'ADMIN' || role === 'DISPATCHER';
+}
