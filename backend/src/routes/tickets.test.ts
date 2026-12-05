@@ -21,6 +21,7 @@ let userAId = '';
 let emailA = '';
 let emailResident = '';
 let emailTechnician = '';
+let residentUserId = '';
 
 const testTicketIds: string[] = [];
 
@@ -74,7 +75,7 @@ describe('tenant ticket isolation and blocking rule', () => {
     organisationAId = organisationA.id;
 
     emailResident = `resident-${suffix}@example.test`;
-    await prisma.user.create({
+    const resident = await prisma.user.create({
       data: {
         organisationId: organisationAId,
         email: emailResident,
@@ -84,6 +85,8 @@ describe('tenant ticket isolation and blocking rule', () => {
         skills: [],
       },
     });
+
+     residentUserId = resident.id;
 
     emailTechnician = `technician-${suffix}@example.test`;
     await prisma.user.create({
@@ -423,4 +426,80 @@ describe('tenant ticket isolation and blocking rule', () => {
     assert.equal(response.status, 200);
     assert.equal(response.body.ticket.status, 'RESOLVED');
   });
+
+  it('shows residents public comments only, while staff can see internal notes', async () => {
+  const ticket = await prisma.ticket.create({
+    data: {
+      organisationId: organisationAId,
+      propertyId: 'property-a',
+      unitId: 'unit-a',
+      residentId: residentUserId,
+      title: 'Ticket for comment visibility',
+      description: 'Created to check resident comment visibility',
+    },
+  });
+  testTicketIds.push(ticket.id);
+
+  await prisma.comment.create({
+    data: {
+      organisationId: organisationAId,
+      ticketId: ticket.id,
+      authorId: userAId,
+      visibility: 'PUBLIC',
+      body: 'The heater repair is complete.',
+    },
+  });
+
+  await prisma.comment.create({
+    data: {
+      organisationId: organisationAId,
+      ticketId: ticket.id,
+      authorId: userAId,
+      visibility: 'INTERNAL',
+      body: 'Staff note: tested the replacement part.',
+    },
+  });
+
+  const residentToken = await loginAsOrgA(emailResident);
+  const residentResponse = await request(app)
+    .get(`/api/v1/tickets/${ticket.id}/comments`)
+    .set('Authorization', `Bearer ${residentToken}`);
+
+  assert.equal(residentResponse.status, 200);
+  assert.equal(residentResponse.body.length, 1);
+  assert.equal(
+    residentResponse.body[0].body,
+    'The heater repair is complete.',
+  );
+
+  const staffToken = await loginAsOrgA();
+  const staffResponse = await request(app)
+    .get(`/api/v1/tickets/${ticket.id}/comments`)
+    .set('Authorization', `Bearer ${staffToken}`);
+
+  assert.equal(staffResponse.status, 200);
+  assert.equal(staffResponse.body.length, 2);
+});
+
+it('returns 404 when a resident requests another resident’s ticket comments', async () => {
+  const ticket = await prisma.ticket.create({
+    data: {
+      organisationId: organisationAId,
+      propertyId: 'property-a',
+      unitId: 'unit-a',
+      residentId: 'another-resident-id',
+      title: 'Another resident’s ticket',
+      description: 'Created to check resident ticket access',
+    },
+  });
+  testTicketIds.push(ticket.id);
+
+  const residentToken = await loginAsOrgA(emailResident);
+  const response = await request(app)
+    .get(`/api/v1/tickets/${ticket.id}/comments`)
+    .set('Authorization', `Bearer ${residentToken}`);
+
+  assert.equal(response.status, 404);
+  assert.deepEqual(response.body, { error: 'NOT_FOUND' });
+});
 });
