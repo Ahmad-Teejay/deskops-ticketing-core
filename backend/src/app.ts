@@ -5,6 +5,7 @@ import dotenv = require('dotenv');
 
 import authRouter from './routes/auth';
 import ticketsRouter from './routes/tickets';
+import emailWebhookRouter from './routes/emailWebhook';
 import {
   requireAuth,
   requireTenant,
@@ -19,6 +20,7 @@ app.use(cors());
 app.use(express.json());
 app.use(authRouter);
 app.use(ticketsRouter);
+app.use(emailWebhookRouter);
 
 app.get('/api/v1/health', (req: Request, res: Response) => {
   res.status(200).json({ status: 'UP', service: 'DeskOps Ticketing Core' });
