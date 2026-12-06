@@ -11,4 +11,4 @@ COPY src ./src
 RUN npx prisma generate --config prisma7.config.ts
 
 EXPOSE 8080
-CMD ["npm", "run", "dev"]
+CMD ["sh", "-c", "npx prisma migrate deploy --config prisma7.config.ts && npm run dev"]

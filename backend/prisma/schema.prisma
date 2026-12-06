@@ -58,8 +58,8 @@ enum TicketEventType {
 }
 
 model Ticket {
-  id              String       @id @default(uuid())
-  emailReplyToken String?      @unique
+  id              String        @id @default(uuid())
+  emailReplyToken String?       @unique
   organisationId  String
   propertyId      String
   unitId          String
@@ -68,18 +68,19 @@ model Ticket {
   description     String
   category        String?
   priority        String?
-  status          TicketStatus @default(NEW)
+  status          TicketStatus  @default(NEW)
   assigneeId      String?
-  version         Int          @default(0)
+  version         Int           @default(0)
   resolvedAt      DateTime?
-  isBlocking      Boolean      @default(false)
+  isBlocking      Boolean       @default(false)
   comments        Comment[]
   customFields    Json?
   mergedIntoId    String?
-  createdAt       DateTime     @default(now())
-  updatedAt       DateTime     @updatedAt
-  organisation    Organisation @relation(fields: [organisationId], references: [id])
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+  organisation    Organisation  @relation(fields: [organisationId], references: [id])
   events          TicketEvent[]
+  watchers        Watcher[]
 
   @@index([organisationId, status])
   @@index([organisationId, assigneeId])
