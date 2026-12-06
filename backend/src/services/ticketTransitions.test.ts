@@ -2,6 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
+  canRoleMergeTickets,
   canRolePerformAction,
   getNextState,
 } from './ticketTransitions';
@@ -38,6 +39,13 @@ describe('ticket transitions', () => {
     for (const action of deniedActions) {
       assert.equal(canRolePerformAction('ADMIN', action), false);
     }
+  });
+
+  it('allows only admins and dispatchers to merge tickets', () => {
+    assert.equal(canRoleMergeTickets('ADMIN'), true);
+    assert.equal(canRoleMergeTickets('DISPATCHER'), true);
+    assert.equal(canRoleMergeTickets('TECHNICIAN'), false);
+    assert.equal(canRoleMergeTickets('RESIDENT'), false);
   });
 });
  

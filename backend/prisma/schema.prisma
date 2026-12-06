@@ -15,24 +15,28 @@ enum Role {
 }
 
 model Organisation {
-  id           String        @id @default(uuid())
+  id           String                   @id @default(uuid())
   name         String
-  createdAt    DateTime      @default(now())
+  createdAt    DateTime                 @default(now())
   users        User[]
   tickets      Ticket[]
   ticketEvents TicketEvent[]
+  watchers     Watcher[]
+  mergeKeys    TicketMergeIdempotency[]
 }
 
 model User {
-  id             String        @id @default(uuid())
+  id             String                   @id @default(uuid())
   organisationId String
-  email          String        @unique
+  email          String                   @unique
   passwordHash   String
   role           Role
   name           String
   skills         String[]
-  organisation   Organisation  @relation(fields: [organisationId], references: [id])
-  ticketEvents   TicketEvent[] @relation("TicketEventActor")
+  organisation   Organisation             @relation(fields: [organisationId], references: [id])
+  ticketEvents   TicketEvent[]            @relation("TicketEventActor")
+  watchers       Watcher[]
+  mergeKeys      TicketMergeIdempotency[] @relation("TicketMergeIdempotencyActor")
 
   @@index([organisationId])
 }
@@ -49,6 +53,8 @@ enum TicketStatus {
 
 enum TicketEventType {
   TRANSITION
+  MERGED_INTO
+  BLOCKING_FLAG_CHANGED
 }
 
 model Ticket {
@@ -79,6 +85,19 @@ model Ticket {
   @@index([organisationId, assigneeId])
 }
 
+model Watcher {
+  id             String       @id @default(uuid())
+  organisationId String
+  ticketId       String
+  userId         String
+  organisation   Organisation @relation(fields: [organisationId], references: [id])
+  ticket         Ticket       @relation(fields: [ticketId], references: [id])
+  user           User         @relation(fields: [userId], references: [id])
+
+  @@unique([ticketId, userId])
+  @@index([organisationId])
+}
+
 model TicketEvent {
   id             String          @id @default(uuid())
   organisationId String
@@ -97,6 +116,21 @@ model TicketEvent {
   @@index([ticketId, createdAt])
   @@index([organisationId])
 }
+
+model TicketMergeIdempotency {
+  id             String       @id @default(uuid())
+  organisationId String
+  actorId        String
+  key            String
+  duplicateId    String
+  originalId     String
+  createdAt      DateTime     @default(now())
+  organisation   Organisation @relation(fields: [organisationId], references: [id])
+  actor          User         @relation("TicketMergeIdempotencyActor", fields: [actorId], references: [id])
+
+  @@unique([organisationId, actorId, key])
+}
+
 enum CommentVisibility {
   INTERNAL
   PUBLIC
