@@ -86,7 +86,7 @@ model Ticket {
   @@index([organisationId, assigneeId])
 }
 
-model Watcher {
+model Watcher { 
   id             String       @id @default(uuid())
   organisationId String
   ticketId       String
