@@ -9,6 +9,7 @@ import {
 import { Role } from '../generated/prisma/enums';
 import { mergeTickets } from '../services/ticketMergeService';
 import { transitionTicket } from '../services/ticketTransitionService';
+import { notifyTicketChanged } from '../realtime';
 
 const router = express.Router();
 const transitionBodySchema = z.object({
@@ -42,6 +43,60 @@ router.get(
     }
 
     res.status(200).json(ticket);
+  },
+);
+
+router.get(
+  '/api/v1/tickets/:id/comments',
+  requireAuth,
+  requireTenant,
+  async (req, res) => {
+    const auth = (req as AuthenticatedRequest).auth;
+    const organisationId = res.locals.organisationId as string;
+    const ticketId = req.params.id;
+
+    if (!auth) {
+      res.status(401).json({ error: 'Authentication required' });
+      return;
+    }
+
+    if (typeof ticketId !== 'string') {
+      res.status(404).json({ error: 'NOT_FOUND' });
+      return;
+    }
+
+    const ticket = await prisma.ticket.findFirst({
+      where: { id: ticketId, organisationId },
+      select: {
+        id: true,
+        residentId: true,
+      },
+    });
+
+    // Residents may only view comments on their own tickets.
+    if (!ticket || (auth.role === 'RESIDENT' && ticket.residentId !== auth.userId)) {
+      res.status(404).json({ error: 'NOT_FOUND' });
+      return;
+    }
+
+    const comments = await prisma.comment.findMany({
+      where: {
+        ticketId,
+        organisationId,
+        ...(auth.role === 'RESIDENT' ? { visibility: 'PUBLIC' } : {}),
+      },
+      orderBy: { createdAt: 'asc' },
+      select: {
+        id: true,
+        ticketId: true,
+        authorId: true,
+        visibility: true,
+        body: true,
+        createdAt: true,
+      },
+    });
+
+    res.status(200).json(comments);
   },
 );
 
@@ -99,6 +154,8 @@ router.post(
         body,
       },
     });
+
+    notifyTicketChanged(ticket.organisationId, ticket.id);
 
     res.status(201).json(comment);
   },
