@@ -4,7 +4,7 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "test": "tsx --test src/routes/tickets.test.ts src/services/ticketTransitions.test.ts src/routes/emailWebhook.test.ts",
+    "test": "tsx --test src/routes/tickets.test.ts src/routes/ticketMerges.test.ts src/services/ticketTransitions.test.ts src/routes/emailWebhook.test.ts",
     "dev": "tsx watch src/index.ts",
     "typecheck": "tsc --noEmit"
   },
@@ -21,6 +21,8 @@
     "jsonwebtoken": "^9.0.3",
     "pg": "^8.23.1",
     "socket.io": "^4.8.4",
+    "swagger-ui-express": "^5.0.1",
+    "yamljs": "^0.3.0",
     "zend": "^0.0.1",
     "zod": "^4.6.7"
   },
@@ -30,6 +32,8 @@
     "@types/jsonwebtoken": "^9.0.10",
     "@types/node": "^26.6.6",
     "@types/supertest": "^7.2.1",
+    "@types/swagger-ui-express": "^4.1.8",
+    "@types/yamljs": "^0.2.34",
     "prisma": "^7.10.1",
     "supertest": "^7.3.2",
     "ts-node": "^10.9.2",

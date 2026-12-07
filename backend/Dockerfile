@@ -7,6 +7,7 @@ RUN npm ci
 COPY tsconfig.json prisma7.config.ts ./
 COPY prisma ./prisma
 COPY src ./src
+COPY openapi.yaml ./
 
 RUN npx prisma generate --config prisma7.config.ts
 

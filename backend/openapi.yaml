@@ -1,0 +1,546 @@
+openapi: 3.0.3
+info:
+  title: DeskOps API
+  version: 1.0.0
+  description: API documentation for the currently implemented DeskOps v1 endpoints.
+  license:
+    name: ISC
+    url: https://opensource.org/license/isc-license-txt/
+servers:
+  - url: /api/v1
+    description: API v1
+security:
+  - bearerAuth: []
+paths:
+  /auth/login:
+    post:
+      operationId: login
+      summary: Log in
+      description: This endpoint is public and does not require a bearer token.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - email
+                - password
+              properties:
+                email:
+                  type: string
+                  format: email
+                password:
+                  type: string
+      responses:
+        '200':
+          description: Login successful
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - token
+                  - tokenType
+                  - expiresIn
+                properties:
+                  token:
+                    type: string
+                  tokenType:
+                    type: string
+                    example: Bearer
+                  expiresIn:
+                    type: string
+                    example: 1h
+        '400':
+          description: Email and password are required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Invalid email or password
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /health:
+    get:
+      operationId: health
+      summary: Health check
+      security: []
+      responses:
+        '200':
+          description: Service is healthy
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - status
+                  - service
+                properties:
+                  status:
+                    type: string
+                    example: UP
+                  service:
+                    type: string
+                    example: DeskOps Ticketing Core
+        '500':
+          description: An unexpected server error occurred
+  /me:
+    get:
+      operationId: getCurrentUser
+      summary: Get the authenticated user context
+      responses:
+        '200':
+          description: Authenticated user and organisation context
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - userId
+                  - organisationId
+                  - role
+                properties:
+                  userId:
+                    type: string
+                  organisationId:
+                    type: string
+                  role:
+                    $ref: '#/components/schemas/Role'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /tickets/{id}:
+    get:
+      operationId: getTicket
+      summary: Get a ticket
+      parameters:
+        - $ref: '#/components/parameters/TicketId'
+      responses:
+        '200':
+          description: Ticket details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ticket'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /tickets/{id}/comments:
+    post:
+      operationId: addTicketComment
+      summary: Add a comment or internal note
+      parameters:
+        - $ref: '#/components/parameters/TicketId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - visibility
+                - body
+              properties:
+                visibility:
+                  type: string
+                  enum:
+                    - PUBLIC
+                    - INTERNAL
+                body:
+                  type: string
+                  minLength: 1
+      responses:
+        '201':
+          description: Comment created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Comment'
+        '400':
+          description: Invalid visibility or missing comment text
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: The caller is not allowed to add this comment visibility
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /tickets/{id}/transitions:
+    post:
+      operationId: transitionTicket
+      summary: Apply a ticket action
+      description: |
+        Actions must be valid for the ticket's current status and caller's role.
+        A technician can only act on tickets assigned to them. Resolving a
+        blocking ticket requires a non-empty INTERNAL staff note.
+      parameters:
+        - $ref: '#/components/parameters/TicketId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - action
+              properties:
+                action:
+                  type: string
+                  enum:
+                    - triage
+                    - assign
+                    - unassign
+                    - start
+                    - hold
+                    - resume
+                    - resolve
+                    - close
+                    - reopen
+      responses:
+        '200':
+          description: Ticket transitioned
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - kind
+                  - ticket
+                  - event
+                properties:
+                  kind:
+                    type: string
+                    enum:
+                      - TRANSITIONED
+                  ticket:
+                    type: object
+                    required:
+                      - id
+                      - organisationId
+                      - status
+                    properties:
+                      id:
+                        type: string
+                      organisationId:
+                        type: string
+                      status:
+                        $ref: '#/components/schemas/TicketStatus'
+                  event:
+                    $ref: '#/components/schemas/TicketEvent'
+        '400':
+          description: Invalid request body
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: |
+            ILLEGAL_TRANSITION when the action is invalid for the current state,
+            or MERGED_TICKET_CANNOT_BE_REOPENED for a merged duplicate.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              examples:
+                illegalTransition:
+                  value:
+                    error: ILLEGAL_TRANSITION
+                mergedTicketCannotBeReopened:
+                  value:
+                    error: MERGED_TICKET_CANNOT_BE_REOPENED
+        '422':
+          description: INTERNAL_NOTE_REQUIRED; a blocking ticket needs a non-empty INTERNAL staff note before it can be resolved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              examples:
+                internalNoteRequired:
+                  value:
+                    error: INTERNAL_NOTE_REQUIRED
+                    message: A blocking ticket needs a staff internal note before it can be resolved
+  /tickets/{id}/merge:
+    post:
+      operationId: mergeDuplicateTicket
+      summary: Merge a duplicate ticket into an original ticket
+      description: Only ADMIN and DISPATCHER roles can merge tickets.
+      parameters:
+        - $ref: '#/components/parameters/TicketId'
+        - name: Idempotency-Key
+          in: header
+          required: false
+          description: Optional key, trimmed and limited to 255 characters.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 255
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - originalId
+              properties:
+                originalId:
+                  type: string
+                  format: uuid
+      responses:
+        '200':
+          description: Tickets merged
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - kind
+                  - duplicateId
+                  - originalId
+                  - duplicateStatus
+                properties:
+                  kind:
+                    type: string
+                    enum:
+                      - MERGED
+                  duplicateId:
+                    type: string
+                  originalId:
+                    type: string
+                  duplicateStatus:
+                    $ref: '#/components/schemas/TicketStatus'
+        '400':
+          description: Invalid request body or idempotency key
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Self-merge, already-merged ticket, or idempotency key reuse
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  parameters:
+    TicketId:
+      name: id
+      in: path
+      required: true
+      description: Ticket identifier
+      schema:
+        type: string
+        format: uuid
+  responses:
+    Unauthorized:
+      description: Missing or invalid authentication token
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Forbidden:
+      description: FORBIDDEN; caller role is not allowed to perform this operation
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    NotFound:
+      description: NOT_FOUND; ticket is missing or belongs to another organisation
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+  schemas:
+    Ticket:
+      type: object
+      required:
+        - id
+        - organisationId
+        - propertyId
+        - unitId
+        - residentId
+        - title
+        - description
+        - status
+        - version
+        - isBlocking
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        organisationId:
+          type: string
+        propertyId:
+          type: string
+        unitId:
+          type: string
+        residentId:
+          type: string
+        title:
+          type: string
+        description:
+          type: string
+        category:
+          type: string
+          nullable: true
+        priority:
+          type: string
+          nullable: true
+        status:
+          $ref: '#/components/schemas/TicketStatus'
+        assigneeId:
+          type: string
+          nullable: true
+        version:
+          type: integer
+        resolvedAt:
+          type: string
+          format: date-time
+          nullable: true
+        isBlocking:
+          type: boolean
+        customFields:
+          type: object
+          nullable: true
+          additionalProperties: true
+        mergedIntoId:
+          type: string
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    TicketEvent:
+      type: object
+      required:
+        - id
+        - organisationId
+        - ticketId
+        - type
+        - fromStatus
+        - toStatus
+        - actorId
+        - actorRole
+        - createdAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        organisationId:
+          type: string
+        ticketId:
+          type: string
+          format: uuid
+        type:
+          type: string
+          enum:
+            - TRANSITION
+            - MERGED_INTO
+            - BLOCKING_FLAG_CHANGED
+        fromStatus:
+          $ref: '#/components/schemas/TicketStatus'
+        toStatus:
+          $ref: '#/components/schemas/TicketStatus'
+        actorId:
+          type: string
+        actorRole:
+          $ref: '#/components/schemas/Role'
+        payload:
+          type: object
+          nullable: true
+          additionalProperties: true
+        createdAt:
+          type: string
+          format: date-time
+    Comment:
+      type: object
+      required:
+        - id
+        - organisationId
+        - ticketId
+        - authorId
+        - visibility
+        - body
+        - createdAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        organisationId:
+          type: string
+        ticketId:
+          type: string
+          format: uuid
+        authorId:
+          type: string
+        visibility:
+          type: string
+          enum:
+            - PUBLIC
+            - INTERNAL
+        body:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+    TicketStatus:
+      type: string
+      enum:
+        - NEW
+        - TRIAGED
+        - ASSIGNED
+        - IN_PROGRESS
+        - ON_HOLD
+        - RESOLVED
+        - CLOSED
+    Role:
+      type: string
+      enum:
+        - ADMIN
+        - DISPATCHER
+        - TECHNICIAN
+        - RESIDENT
+    Error:
+      type: object
+      required:
+        - error
+      properties:
+        error:
+          type: string
+        message:
+          type: string
