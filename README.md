@@ -1,212 +1,184 @@
-# DeskOps — Phase 1: Ticketing Core
+# DeskOps — Ticketing Core
 
-This is our team project for LogicVeda Phase 1. Follow these steps to download the project onto a Windows computer and start the backend using Docker.
+DeskOps is a multi-tenant ticketing demo for tracking property maintenance issues. Residents and staff can view tickets, use public or internal comments, and receive live updates. Incoming email can create a ticket or add a reply to an existing ticket.
 
-## What you need
+## Live demo
 
-Install these programs first:
+- **Web app:** https://deskops-frontend.onrender.com
+- **API health check:** https://deskops-backend.onrender.com/api/v1/health
+- **Source code:** https://github.com/Ahmad-Teejay/deskops-ticketing-core
 
-1. **Git for Windows** — downloads the project from GitHub.  
-   [Download Git](https://git-scm.com/download/win)
+Render's free services may take a short time to wake after inactivity.
 
-2. **Docker Desktop** — builds and runs the project in containers.
-   [Download Docker Desktop](https://www.docker.com/products/docker-desktop/)
+## Reviewer sign-in
 
-3. **Visual Studio Code** — recommended for opening and editing the project.  
-   [Download Visual Studio Code](https://code.visualstudio.com/)
+Demo accounts are available from the project owner. Request the current email and password privately. Do not publish passwords or secrets in this public repository.
 
-After installing Docker Desktop, open it and wait for it to finish starting.
+## Create a demo ticket and get its ID
 
-## Step 1: Open the project repository
+The current web app loads a ticket by ID; it does not have a ticket-creation form. A ticket can be created through the inbound email webhook. The response contains the new `ticketId`.
 
-Click this link to open our team project on GitHub:
+The webhook secret is private and is not included here. Ask the project owner to provide it privately. Sign in to the web app as the resident and use the **organisation ID** and **user ID** shown there for `organisationId` and `residentId` below. Then run this in PowerShell:
 
-[DeskOps Ticketing Core repository](https://github.com/Ahmad-Teejay/deskops-ticketing-core)
+```powershell
+$secretSecure = Read-Host "Webhook secret" -AsSecureString
+$secret = [System.Net.NetworkCredential]::new("", $secretSecure).Password
+$payload = @{
+  from = "demo@example.com"
+  subject = "Presentation demo ticket"
+  text = "Demo ticket created for the presentation."
+  context = @{
+    organisationId = "PASTE_ORGANISATION_ID"
+    propertyId = "demo-property"
+    unitId = "demo-unit"
+    residentId = "PASTE_RESIDENT_USER_ID"
+  }
+} | ConvertTo-Json -Depth 5
+$response = Invoke-RestMethod `
+  -Uri "https://deskops-backend.onrender.com/api/v1/webhooks/inbound-email" `
+  -Method Post `
+  -Headers @{ "x-webhook-secret" = $secret } `
+  -ContentType "application/json" `
+  -Body $payload
+$response | Select-Object action, ticketId
+Remove-Variable secret, secretSecure
+```
 
-## Step 2: Open PowerShell
+Copy the `ticketId` from the response. Sign in as the resident account, paste it into **Ticket ID**, and select **Load ticket**. The webhook secret is never needed in the frontend. Do not commit, post, or add it to this README.
 
-1. Click the Windows **Start** button.
-2. Type **PowerShell**.
-3. Open **PowerShell**.
+## Main features
 
-## Step 3: Choose where to save the project
+- Tenant-isolated ticket access
+- Ticket status transitions with role-based permissions
+- Email-to-ticket webhook with reply tokens
+- Public and internal comments with role-based visibility
+- Live ticket updates using Socket.IO
 
-For example, to save it in your Documents folder, enter this command and press **Enter**:
+## Technology
+
+- **Frontend:** React, TypeScript, Vite
+- **Backend:** Node.js, Express, TypeScript
+- **Database:** PostgreSQL, Prisma
+- **Live updates:** Socket.IO
+- **Deployment:** Docker, GitHub Actions, Render
+
+## Run locally on Windows
+
+### Requirements
+
+Install [Git for Windows](https://git-scm.com/download/win), [Docker Desktop](https://www.docker.com/products/docker-desktop/), [Node.js 22](https://nodejs.org/), and optionally [Visual Studio Code](https://code.visualstudio.com/). Start Docker Desktop before continuing.
+
+### 1. Clone the repository
+
+Open PowerShell and run:
 
 ```powershell
 cd $HOME\Documents
-```
-
-## Step 4: Clone the project onto your computer
-
-Copy and run:
-
-```powershell
 git clone https://github.com/Ahmad-Teejay/deskops-ticketing-core.git
-```
-
-**Clone** means downloading a copy of the repository onto your computer. Git creates a folder named `deskops-ticketing-core`.
-
-If PowerShell says `git` is not recognized, install Git for Windows, close PowerShell, open it again, and retry.
-
-## Step 5: Enter the project folder
-
-Run:
-
-```powershell
 cd deskops-ticketing-core
 ```
 
-You are now inside the project folder. Run the Docker commands below from here.
+### 2. Create the local backend environment file
 
-## Step 6: Open the project in Visual Studio Code
+Create `backend\.env` for local development. Do not use production credentials or commit this file.
 
-Run:
-
-```powershell
-code .
+```env
+JWT_SECRET=replace-with-a-local-random-secret
+INBOUND_EMAIL_WEBHOOK_SECRET=replace-with-a-local-webhook-secret
+FRONTEND_ORIGIN=http://localhost:5173
+SEED_ORG_NAME=DeskOps Local
+SEED_ADMIN_EMAIL=admin@example.com
+SEED_ADMIN_PASSWORD=choose-a-local-password
+SEED_RESIDENT_EMAIL=resident@example.com
+SEED_RESIDENT_PASSWORD=choose-a-different-local-password
 ```
 
-If PowerShell says `code` is not recognized:
+### 3. Start the backend and database
 
-1. Open Visual Studio Code.
-2. Select **File > Open Folder**.
-3. Open the `deskops-ticketing-core` folder inside Documents.
-
-## Step 7: Start the backend with Docker
-
-Make sure Docker Desktop is open and running. In PowerShell, run:
+From the project root, run:
 
 ```powershell
 docker compose up --build
 ```
 
-This command builds the backend image and starts the backend and database containers. The first run may take a few minutes while Docker downloads and builds the required components.
+Keep this PowerShell window open while the backend and database are running.
 
-Keep this PowerShell window open while the backend is running. You should see a message that the server is running.
+### 4. Create local demo accounts
 
-If PowerShell says `docker` is not recognized, open Docker Desktop, wait for it to start, then close and reopen PowerShell.
+Open a second PowerShell window and run:
 
-## Step 8: Check that the backend is working
+```powershell
+cd $HOME\Documents\deskops-ticketing-core
+docker compose exec backend npx tsx src/seed.ts
+docker compose exec backend npx tsx src/seedResident.ts
+```
 
-Leave the Docker window running. Open a **second PowerShell window** and run:
+Use the local email and password values you set in `backend\.env` to sign in.
+
+### 5. Start the frontend
+
+Open another PowerShell window and run:
+
+```powershell
+cd $HOME\Documents\deskops-ticketing-core\frontend
+npm ci
+$env:VITE_API_URL = "http://localhost:8081"
+npm run dev
+```
+
+Open [http://localhost:5173](http://localhost:5173).
+
+### 6. Check the backend
+
+In PowerShell, run:
 
 ```powershell
 Invoke-RestMethod http://localhost:8081/api/v1/health
 ```
 
-A working backend returns information like:
+The backend should return a status of `UP`.
 
-```text
-status  service
-------  -------
-UP      DeskOps Ticketing Core
-```
+### 7. Stop the project
 
-You can also open this address in a browser:
-
-[http://localhost:8081/api/v1/health](http://localhost:8081/api/v1/health)
-
-This health check confirms that the backend is responding.
-
-## Step 9: Stop the backend
-
-Return to the first PowerShell window where Docker is running. Press **Ctrl+C**, then run:
+Stop the frontend with **Ctrl+C** in its PowerShell window. Stop the backend with **Ctrl+C** in the Docker window, then run:
 
 ```powershell
 docker compose down
 ```
 
-This stops the project’s containers.
+## Team workflow
 
-## Get the latest team changes later
-
-If you already cloned the project and want to download changes your teammates have added, open PowerShell in the project folder and run:
+Update `main` and create a branch for your task:
 
 ```powershell
 git switch main
-git pull
-```
-
-## Start work on an assigned task
-
-Before editing, update your local `main` branch:
-
-```powershell
-git switch main
-git pull
-```
-
-Create a separate branch for your assigned task. Replace `short-task-name` with a short description of your work:
-
-```powershell
+git pull origin main
 git switch -c feature/short-task-name
 ```
 
-For example:
-
-```powershell
-git switch -c feature/ticket-comments
-```
-
-Make and save your changes in Visual Studio Code.
-
-## Save and share your changes
-
-See which files you changed:
+After editing and saving your changes:
 
 ```powershell
 git status
-```
-
-Stage your changes:
-
-```powershell
-git add .
-```
-
-Save them as a commit, replacing the message with a short description of your work:
-
-```powershell
+git add <files-you-changed>
 git commit -m "Describe the change"
-```
-
-For example:
-
-```powershell
-git commit -m "Add ticket comments endpoint"
-```
-
-Push your branch to GitHub. Use the branch name you created:
-
-```powershell
 git push -u origin feature/short-task-name
 ```
 
-## Open a pull request for review
+Open a pull request on GitHub with `main` as the base branch. Ask a teammate to review it and wait for the required checks before merging.
 
-1. Open the repository on GitHub.
-2. Click **Compare & pull request** for your branch. If you don’t see the button, open **Pull requests** and click **New pull request**.
-3. Set **base** to `main`.
-4. Set **compare** to your feature branch.
-5. Review the changes shown, then click **Create pull request**.
-6. Ask a teammate to review it. Wait for the required approval and checks before merging.
+## Backend checks
 
-A pull request lets teammates review your work before it is added to the shared `main` branch.
-
-## Backend CI checks
-
-The GitHub Actions workflow is in `.github/workflows/backend-ci.yml`. It runs automatically when someone pushes to `main` or opens a pull request targeting `main`.
-
-The workflow checks the backend TypeScript code and builds the Docker image. To see whether it passed, open the repository on GitHub and select **Actions**.
-
-### Run the same checks locally
-
-From the project folder, open PowerShell and run:
+From the repository root, run:
 
 ```powershell
 cd backend
 npm ci
 npm run typecheck
-docker build -t deskops-ticketing-core-backend .
 ```
+
+GitHub Actions runs backend checks for pushes and pull requests. View the result in the repository's **Actions** tab.
+
+## Security
+
+This is a public repository. Never commit passwords, database URLs, API keys, webhook secrets, JWT secrets, or real user data. If a credential was exposed, rotate it in the service where it was created. Removing it from the current README does not invalidate the old credential.
