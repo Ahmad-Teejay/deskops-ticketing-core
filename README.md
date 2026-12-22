@@ -8,43 +8,14 @@ DeskOps is a multi-tenant ticketing demo for tracking property maintenance issue
 - **API health check:** https://deskops-backend.onrender.com/api/v1/health
 - **Source code:** https://github.com/Ahmad-Teejay/deskops-ticketing-core
 
-Render's free services may take a short time to wake after inactivity.
+## Reviewer accounts
 
-## Reviewer sign-in
+These are dedicated demo accounts for reviewing the live app. Replace the password and resident email placeholders with the values you created.
 
-Demo accounts are available from the project owner. Request the current email and password privately. Do not publish passwords or secrets in this public repository.
-
-## Create a demo ticket and get its ID
-
-The current web app loads a ticket by ID; it does not have a ticket-creation form. A ticket can be created through the inbound email webhook. The response contains the new `ticketId`.
-
-The webhook secret is private and is not included here. Ask the project owner to provide it privately. Sign in to the web app as the resident and use the **organisation ID** and **user ID** shown there for `organisationId` and `residentId` below. Then run this in PowerShell:
-
-```powershell
-$secretSecure = Read-Host "Webhook secret" -AsSecureString
-$secret = [System.Net.NetworkCredential]::new("", $secretSecure).Password
-$payload = @{
-  from = "demo@example.com"
-  subject = "Presentation demo ticket"
-  text = "Demo ticket created for the presentation."
-  context = @{
-    organisationId = "PASTE_ORGANISATION_ID"
-    propertyId = "demo-property"
-    unitId = "demo-unit"
-    residentId = "PASTE_RESIDENT_USER_ID"
-  }
-} | ConvertTo-Json -Depth 5
-$response = Invoke-RestMethod `
-  -Uri "https://deskops-backend.onrender.com/api/v1/webhooks/inbound-email" `
-  -Method Post `
-  -Headers @{ "x-webhook-secret" = $secret } `
-  -ContentType "application/json" `
-  -Body $payload
-$response | Select-Object action, ticketId
-Remove-Variable secret, secretSecure
-```
-
-Copy the `ticketId` from the response. Sign in as the resident account, paste it into **Ticket ID**, and select **Load ticket**. The webhook secret is never needed in the frontend. Do not commit, post, or add it to this README.
+- **Admin email:** `admin@example.com`
+- **Admin password:** `68614266`
+- **Resident email:** `resident@example.com`
+- **Resident password:** `80854177`
 
 ## Main features
 
@@ -66,7 +37,14 @@ Copy the `ticketId` from the response. Sign in as the resident account, paste it
 
 ### Requirements
 
-Install [Git for Windows](https://git-scm.com/download/win), [Docker Desktop](https://www.docker.com/products/docker-desktop/), [Node.js 22](https://nodejs.org/), and optionally [Visual Studio Code](https://code.visualstudio.com/). Start Docker Desktop before continuing.
+Install:
+
+1. [Git for Windows](https://git-scm.com/download/win)
+2. [Docker Desktop](https://www.docker.com/products/docker-desktop/)
+3. [Node.js 22](https://nodejs.org/)
+4. [Visual Studio Code](https://code.visualstudio.com/) (recommended)
+
+Start Docker Desktop and wait for it to finish starting.
 
 ### 1. Clone the repository
 

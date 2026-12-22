@@ -2,5 +2,8 @@
   "dependencies": {
     "swagger-ui-express": "^5.0.1",
     "yamljs": "^0.3.0"
+  },
+  "devDependencies": {
+    "@types/yamljs": "^0.2.34"
   }
 }
