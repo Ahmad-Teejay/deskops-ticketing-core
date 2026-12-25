@@ -104,5 +104,53 @@ Rules are organisation-scoped, validated against a versioned schema, and evaluat
 
 ## References
 
+- **Source document:** DeskOps Phase 2 Requirements — SLA and Routing Addendum (sections 15-18)
+- **Prepared by:** Agwanyang Daniel Victor
+- **Programme:** LogicVeda Web Development Internship, Batch 1.1
+- **Status:** Drafted for mentor confirmation; numbering is proposed
+
+### Functional requirements
+
+| ID | Requirement | Responsible module |
+| --- | --- | --- |
+| FR-2.01 | Count SLA targets only in working minutes based on the ticket property's schedule, IANA time zone, and holiday calendar. | SLA engine |
+| FR-2.02 | Pause the SLA clock while a ticket is `ON_HOLD`; resume it with the remaining working time and recalculate warning and breach deadlines. | SLA engine |
+| FR-2.03 | Select an SLA policy using the ticket's organisation, property, category, and priority. An explicit default policy must be available when no specific policy matches. | SLA engine |
+| FR-2.04 | Count the first staff-authored public comment as the first response. Internal notes must not satisfy this clock. | SLA engine |
+| FR-2.05 | Stop the resolution clock when a ticket reaches `RESOLVED`. Reopening must start a new resolution cycle and preserve the previous cycle in audit history. | SLA engine, audit history |
+| FR-2.06 | Set a warning at 75% and a breach at 100% of each active clock's target. Replace pending jobs whenever the clock changes. | Job queue and workers |
+| FR-2.07 | Evaluate routing rules from JSON and select the team and assignment strategy using the first matching rule. When no rule matches, leave the ticket unassigned for dispatcher triage. | Routing rule engine |
+| FR-2.08 | Select a technician by required skills and workload. If no technician is eligible, leave the ticket for dispatcher triage and record the reason. | Assignment service |
+
+### Non-functional requirements
+
+| ID | Requirement | Responsible module |
+| --- | --- | --- |
+| NFR-01 | Scope policies, routing rules, teams, and jobs to the ticket's organisation. | All modules |
+| NFR-02 | Reload the ticket and SLA clock before each worker action. Workers must verify the organisation, ticket status, policy, and schedule version. | Job queue and workers |
+| NFR-03 | Exit stale jobs without sending an alert. | Job queue and workers |
+| NFR-04 | Store only identifiers and a schedule version in queue payloads; do not copy ticket data into queue jobs. | Job queue and workers |
+| NFR-05 | Retry transient job failures with exponential or otherwise bounded backoff. | Job queue and workers |
+| NFR-06 | Move jobs that exhaust all retries to a dead-letter queue for administrator review and replay. | Job queue and workers |
+| NFR-07 | Persist warnings and breaches as unique SLA events so retries cannot create duplicate events. | SLA events |
+| NFR-08 | Retry notification delivery separately and ensure delivery retries never create additional breach events. | SLA events |
+| NFR-09 | Use a versioned routing-rule schema and validate rules both when saved and immediately before use. | Routing rule engine |
+| NFR-10 | Restrict routing rules to allowlisted fields and operators. Rules must not execute arbitrary code or run database queries. | Routing rule engine |
+| NFR-11 | Evaluate routing rules in priority order and then by rule ID. Record the matched rule, its version, and the assignment strategy in audit history. | Routing rule engine, audit history |
+
+### Acceptance criteria
+
+| ID | Criterion |
+| --- | --- |
+| AC-2.1 | Nights, weekends, and holidays do not count toward an SLA target. |
+| AC-2.2 | Setting a ticket to `ON_HOLD` pauses its clock; resuming recalculates warning and breach deadlines using the remaining working time. |
+| AC-2.3 | A staff public comment stops the first-response clock, while an internal note does not. |
+| AC-2.4 | A warning fires once at 75% and a breach once at 100%, including across worker retries. |
+| AC-2.5 | The first matching routing rule assigns the ticket to its selected team. With no match or no eligible technician, the ticket remains unassigned for dispatcher review and records the reason. |
+
+---
+
+### Existing design references
+
 - DeskOps Phase 2 Requirements Document, sections 3, 4.1 (FR-2.01 through FR-2.06), 7, and 11.
 - DeskOps Phase 1 Technical Design Document, sections 6 through 8.
