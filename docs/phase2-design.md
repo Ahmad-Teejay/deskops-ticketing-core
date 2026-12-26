@@ -32,6 +32,8 @@ An SLA policy is selected using the ticket's organisation, property, category, a
 
 Each ticket's SLA clock records its policy, target deadlines, accumulated business minutes, pause start (if on hold), and a monotonically increasing `scheduleVersion`. A qualifying first response is the first staff-authored public comment; an internal note does not count. The resolution clock stops on `RESOLVED`; reopening starts a new resolution cycle while preserving the previous cycle in audit history.
 
+Holiday records are scoped to an organisation and property and store the holiday date and name. The `(organisationId, propertyId, date)` combination is unique, so rerunning the sample seed updates the existing `SAMPLE` entries instead of creating duplicates.
+
 ### 15.3 Warning and breach thresholds
 
 For each active clock, schedule a warning when 75% of its target business minutes have elapsed and a breach escalation when 100% have elapsed. The business-hours calendar determines the corresponding real timestamps. When a clock pauses, resumes, changes policy, receives a qualifying response, resolves, or reopens, cancel or replace its pending jobs and increment `scheduleVersion`. Before acting, a worker must reload the ticket and clock, confirm the tenant, current status, policy and version, and confirm the threshold is still due; stale jobs exit without sending an alert.

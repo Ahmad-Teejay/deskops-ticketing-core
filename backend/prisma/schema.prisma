@@ -23,6 +23,21 @@ model Organisation {
   ticketEvents TicketEvent[]
   watchers     Watcher[]
   mergeKeys    TicketMergeIdempotency[]
+  holidays     Holiday[]
+}
+
+model Holiday {
+  id             String       @id @default(uuid())
+  organisationId String
+  propertyId     String
+  date           DateTime     @db.Date
+  name           String
+  createdAt      DateTime     @default(now())
+  organisation   Organisation @relation(fields: [organisationId], references: [id])
+
+  @@unique([organisationId, propertyId, date])
+  @@index([organisationId, date])
+  @@index([organisationId, propertyId])
 }
 
 model User {
