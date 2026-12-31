@@ -42,3 +42,4 @@ export function canRolePerformAction(role: Role, action: string): boolean {
 export function canRoleMergeTickets(role: Role): boolean {
   return role === 'ADMIN' || role === 'DISPATCHER';
 }
+
