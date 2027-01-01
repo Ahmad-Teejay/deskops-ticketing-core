@@ -115,6 +115,41 @@ function parseTime(value: string, field: string): number {
   return Number(match[1]) * 60 + Number(match[2]);
 }
 
+function getCalendarSettings(calendar: BusinessHoursCalendar): {
+  opensAt: number;
+  closesAt: number;
+  workDays: Set<number>;
+  holidays: Set<string>;
+} {
+  if (calendar.workDays.length === 0) {
+    throw new RangeError('calendar.workDays must contain at least one day');
+  }
+  if (calendar.workDays.some((day) => !Number.isInteger(day) || day < 0 || day > 6)) {
+    throw new RangeError('calendar.workDays must contain weekdays from 0 to 6');
+  }
+
+  const opensAt = parseTime(calendar.opensAt, 'opensAt');
+  const closesAt = parseTime(calendar.closesAt, 'closesAt');
+  if (opensAt >= closesAt) {
+    throw new RangeError('opensAt must be earlier than closesAt');
+  }
+
+  getFormatter(calendar.timeZone);
+  const holidays = new Set(calendar.holidays);
+  for (const holiday of holidays) {
+    if (!isValidDateKey(holiday)) {
+      throw new RangeError(`Invalid holiday date: ${holiday}`);
+    }
+  }
+
+  return {
+    opensAt,
+    closesAt,
+    workDays: new Set(calendar.workDays),
+    holidays,
+  };
+}
+
 function addCalendarDay(date: CalendarDate): CalendarDate {
   const next = new Date(utcTimestamp(date.year, date.month, date.day + 1));
   return {
@@ -241,32 +276,13 @@ export function calculateBusinessDeadline({
   if (targetMinutes > Math.floor(Number.MAX_SAFE_INTEGER / minuteInMilliseconds)) {
     throw new RangeError('targetMinutes is too large to represent in milliseconds');
   }
-  if (calendar.workDays.length === 0) {
-    throw new RangeError('calendar.workDays must contain at least one day');
-  }
-  if (calendar.workDays.some((day) => !Number.isInteger(day) || day < 0 || day > 6)) {
-    throw new RangeError('calendar.workDays must contain weekdays from 0 to 6');
-  }
-
-  const opensAt = parseTime(calendar.opensAt, 'opensAt');
-  const closesAt = parseTime(calendar.closesAt, 'closesAt');
-  if (opensAt >= closesAt) {
-    throw new RangeError('opensAt must be earlier than closesAt');
-  }
-
-  getFormatter(calendar.timeZone);
-  const holidays = new Set(calendar.holidays);
-  for (const holiday of holidays) {
-    if (!isValidDateKey(holiday)) {
-      throw new RangeError(`Invalid holiday date: ${holiday}`);
-    }
-  }
+  const { opensAt, closesAt, workDays, holidays } =
+    getCalendarSettings(calendar);
 
   if (targetMinutes === 0) {
     return new Date(startAt.getTime());
   }
 
-  const workDays = new Set(calendar.workDays);
   const dateTime = getLocalDateTime(startAt, calendar.timeZone);
   let date: CalendarDate = {
     year: dateTime.year,
@@ -309,4 +325,69 @@ export function calculateBusinessDeadline({
   }
 
   throw new RangeError('Could not reach the business deadline within 100,000 days');
+}
+
+export function calculateBusinessMinutesBetween(
+  startAt: Date,
+  endAt: Date,
+  calendar: BusinessHoursCalendar,
+): number {
+  if (!Number.isFinite(startAt.getTime())) {
+    throw new RangeError('startAt must be a valid date');
+  }
+  if (!Number.isFinite(endAt.getTime())) {
+    throw new RangeError('endAt must be a valid date');
+  }
+
+  const { opensAt, closesAt, workDays, holidays } =
+    getCalendarSettings(calendar);
+  if (endAt.getTime() <= startAt.getTime()) {
+    return 0;
+  }
+
+  const startLocal = getLocalDateTime(startAt, calendar.timeZone);
+  const endLocal = getLocalDateTime(endAt, calendar.timeZone);
+  const endDateKey = dateKey(endLocal);
+  let date: CalendarDate = {
+    year: startLocal.year,
+    month: startLocal.month,
+    day: startLocal.day,
+  };
+  let businessMilliseconds = 0;
+
+  for (let daysChecked = 0; daysChecked < 100_000; daysChecked += 1) {
+    const weekday = new Date(
+      utcTimestamp(date.year, date.month, date.day),
+    ).getUTCDay();
+
+    if (workDays.has(weekday) && !holidays.has(dateKey(date))) {
+      const opening = zonedMinuteToTimestamp(
+        date,
+        opensAt,
+        calendar.timeZone,
+        false,
+      );
+      const closing = zonedMinuteToTimestamp(
+        date,
+        closesAt,
+        calendar.timeZone,
+        true,
+      );
+      const overlapStart = Math.max(startAt.getTime(), opening);
+      const overlapEnd = Math.min(endAt.getTime(), closing);
+      if (overlapEnd > overlapStart) {
+        businessMilliseconds += overlapEnd - overlapStart;
+      }
+    }
+
+    if (dateKey(date) === endDateKey) {
+      return businessMilliseconds / minuteInMilliseconds;
+    }
+
+    date = addCalendarDay(date);
+  }
+
+  throw new RangeError(
+    'Could not calculate business time within 100,000 days',
+  );
 }
