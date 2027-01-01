@@ -5,6 +5,8 @@ import type {
 } from '../generated/prisma/enums';
 import { prisma } from '../db';
 import { canRolePerformAction, getNextState } from './ticketTransitions';
+import type { BusinessHoursCalendar } from './businessHours';
+import { pauseSlaClock, resumeSlaClock } from './slaClock';
 
 type TransitionTicketInput = {
   ticketId: string;
@@ -53,6 +55,7 @@ export function transitionTicket(
       select: {
         id: true,
         organisationId: true,
+        propertyId: true,
         status: true,
         assigneeId: true,
         isBlocking: true,
@@ -101,13 +104,14 @@ export function transitionTicket(
       }
     }
 
+    const transitionAt = new Date();
     const updatedTicket = await transaction.ticket.update({
       where: { id: ticket.id },
       data:
         input.action === 'resolve'
           ? {
               status: toStatus,
-              resolvedAt: new Date(),
+              resolvedAt: transitionAt,
               version: { increment: 1 },
             }
           : { status: toStatus },
@@ -117,6 +121,98 @@ export function transitionTicket(
         status: true,
       },
     });
+
+    if (input.action === 'hold' || input.action === 'resume') {
+      const clocks = await transaction.slaClock.findMany({
+        where: {
+          organisationId: ticket.organisationId,
+          ticketId: ticket.id,
+        },
+        select: {
+          id: true,
+          targetBusinessMinutes: true,
+          elapsedBusinessMinutes: true,
+          activeSince: true,
+          pausedAt: true,
+          timeZone: true,
+          workDays: true,
+          opensAt: true,
+          closesAt: true,
+        },
+      });
+
+      const holidayDates =
+        input.action === 'hold'
+          ? (
+              await transaction.holiday.findMany({
+                where: {
+                  organisationId: ticket.organisationId,
+                  propertyId: ticket.propertyId,
+                },
+                select: { date: true },
+              })
+            ).map((holiday) => holiday.date.toISOString().slice(0, 10))
+          : [];
+
+      for (const clock of clocks) {
+        if (input.action === 'hold') {
+          if (clock.activeSince === null || clock.pausedAt !== null) {
+            continue;
+          }
+
+          const calendar: BusinessHoursCalendar = {
+            timeZone: clock.timeZone,
+            workDays: clock.workDays,
+            opensAt: clock.opensAt,
+            closesAt: clock.closesAt,
+            holidays: holidayDates,
+          };
+          const paused = pauseSlaClock(
+            {
+              targetBusinessMinutes: clock.targetBusinessMinutes,
+              elapsedBusinessMinutes: clock.elapsedBusinessMinutes,
+              activeSince: clock.activeSince,
+              pausedAt: clock.pausedAt,
+            },
+            transitionAt,
+            calendar,
+          );
+
+          await transaction.slaClock.update({
+            where: { id: clock.id },
+            data: {
+              elapsedBusinessMinutes: paused.elapsedBusinessMinutes,
+              activeSince: null,
+              pausedAt: transitionAt,
+              scheduleVersion: { increment: 1 },
+            },
+          });
+        } else {
+          if (clock.pausedAt === null || clock.activeSince !== null) {
+            continue;
+          }
+
+          const resumed = resumeSlaClock(
+            {
+              targetBusinessMinutes: clock.targetBusinessMinutes,
+              elapsedBusinessMinutes: clock.elapsedBusinessMinutes,
+              activeSince: clock.activeSince,
+              pausedAt: clock.pausedAt,
+            },
+            transitionAt,
+          );
+
+          await transaction.slaClock.update({
+            where: { id: clock.id },
+            data: {
+              activeSince: resumed.activeSince,
+              pausedAt: null,
+              scheduleVersion: { increment: 1 },
+            },
+          });
+        }
+      }
+    }
 
     const event = await transaction.ticketEvent.create({
       data: {

@@ -24,6 +24,7 @@ model Organisation {
   watchers     Watcher[]
   mergeKeys    TicketMergeIdempotency[]
   holidays     Holiday[]
+  slaClocks    SlaClock[]
 }
 
 model Holiday {
@@ -66,6 +67,11 @@ enum TicketStatus {
   CLOSED
 }
 
+enum SlaClockType {
+  FIRST_RESPONSE
+  RESOLUTION
+}
+
 enum TicketEventType {
   TRANSITION
   MERGED_INTO
@@ -96,9 +102,34 @@ model Ticket {
   organisation    Organisation  @relation(fields: [organisationId], references: [id])
   events          TicketEvent[]
   watchers        Watcher[]
+  slaClocks       SlaClock[]
 
   @@index([organisationId, status])
   @@index([organisationId, assigneeId])
+}
+
+model SlaClock {
+  id                     String       @id @default(uuid())
+  organisationId         String
+  ticketId               String
+  type                   SlaClockType
+  cycle                  Int          @default(1)
+  targetBusinessMinutes  Int
+  elapsedBusinessMinutes Float        @default(0)
+  activeSince            DateTime?
+  pausedAt               DateTime?
+  scheduleVersion        Int          @default(0)
+  timeZone               String
+  workDays               Int[]
+  opensAt                String
+  closesAt               String
+  createdAt              DateTime     @default(now())
+  updatedAt              DateTime     @updatedAt
+  organisation           Organisation @relation(fields: [organisationId], references: [id])
+  ticket                 Ticket       @relation(fields: [ticketId], references: [id])
+
+  @@unique([organisationId, ticketId, type, cycle])
+  @@index([organisationId, ticketId])
 }
 
 model Watcher { 
